@@ -12,6 +12,19 @@ DECISION_COLOUR = {"SHIP": GREEN, "ITERATE": AMBER, "INCONCLUSIVE (underpowered)
 H = 300
 
 
+# ------------------------------------------------------------------------------------------------ labels are never cut off
+def _gep_theme():
+    return {"config": {"background": "#FFFFFF", "view": {"stroke": "transparent"}, "padding": {"left": 14, "right": 22, "top": 14, "bottom": 10},
+                      "axis": {"labelLimit": 340}, "legend": {"labelLimit": 360, "titleLimit": 300, "symbolLimit": 0}}}
+
+
+try:                                                         # Altair 6
+    alt.theme.register("gep", enable=True)(_gep_theme)
+except AttributeError:                                       # Altair 5
+    alt.themes.register("gep", _gep_theme)
+    alt.themes.enable("gep")
+
+
 def _rule(x, color="#888", dash=(4, 4)):
     return alt.Chart(pd.DataFrame({"x": [x]})).mark_rule(color=color, strokeDash=list(dash)).encode(x="x:Q")
 
@@ -37,7 +50,7 @@ def forest_chart(sc: pd.DataFrame, bar: float = 0.03) -> alt.Chart:
     present = [k for k in DECISION_COLOUR if k in set(d.decision)]
     colour = alt.Color("decision:N", scale=alt.Scale(domain=present, range=[DECISION_COLOUR[k] for k in present]),
                        legend=alt.Legend(title="Decision", orient="bottom"))
-    y = alt.Y("label:N", sort=order, title=None)
+    y = alt.Y("label:N", sort=order, title=None, axis=alt.Axis(labelLimit=340))
     tip = ["experiment", "name", "decision", alt.Tooltip("lift:Q", format="+.1%"), alt.Tooltip("ci_low:Q", format="+.1%"),
            alt.Tooltip("ci_high:Q", format="+.1%")]
     op = alt.condition(alt.datum.decision == "DO NOT TRUST", alt.value(0.35), alt.value(1.0))
@@ -50,7 +63,7 @@ def forest_chart(sc: pd.DataFrame, bar: float = 0.03) -> alt.Chart:
     barline = _rule(bar, GREEN, (5, 4))
     txt = alt.Chart(pd.DataFrame({"x": [bar], "t": [f"{bar:.0%} worth-shipping bar"]})).mark_text(
         align="left", dx=4, dy=-6, color=GREEN, fontSize=11, baseline="bottom").encode(x="x:Q", text="t:N", y=alt.value(0))
-    return (zero + barline + rng + pts + txt + flag).properties(height=34 * len(d) + 60)
+    return (zero + barline + rng + pts + txt + flag).properties(height=max(230, 34 * len(d) + 60), padding={"left": 14, "right": 170, "top": 14, "bottom": 10})   # room for the "do not trust" note
 
 
 def srm_chart(sc: pd.DataFrame) -> alt.Chart:
@@ -59,11 +72,11 @@ def srm_chart(sc: pd.DataFrame) -> alt.Chart:
     d["share"] = d.n_treat / (d.n_treat + d.n_ctrl)
     d["status"] = np.where(d.srm_p < 0.001, "FAIL: arms do not match the planned 50/50", np.where(d.srm_p < 0.1, "borderline", "ok"))
     scale = alt.Scale(domain=["ok", "borderline", "FAIL: arms do not match the planned 50/50"], range=[GREEN, AMBER, RED])
-    y = alt.Y("label:N", sort=list(d.label), title=None)
+    y = alt.Y("label:N", sort=list(d.label), title=None, axis=alt.Axis(labelLimit=340))
     base = alt.Chart(d).encode(y=y)
     pts = base.mark_point(filled=True, size=140).encode(x=alt.X("share:Q", scale=alt.Scale(domain=[0.40, 0.60]), title="Share of users in the treatment arm", axis=alt.Axis(format="%")), color=alt.Color("status:N", scale=scale, legend=alt.Legend(title="Sample-ratio check", orient="bottom")),
                                                         tooltip=["experiment", alt.Tooltip("share:Q", format=".1%"), alt.Tooltip("srm_p:Q", format=".2e")])
-    return (_rule(0.5, "#999") + pts).properties(height=30 * len(d) + 50)
+    return (_rule(0.5, "#999") + pts).properties(height=max(200, 30 * len(d) + 50))
 
 
 def truth_chart(fl: pd.DataFrame) -> alt.Chart:

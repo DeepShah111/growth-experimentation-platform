@@ -1,0 +1,18 @@
+# Light, calm theme for the whole app (this also stops the app from following the visitor's dark-mode setting).
+[theme]
+base = "light"
+primaryColor = "#2F5D9E"
+backgroundColor = "#F5F7FB"
+secondaryBackgroundColor = "#E9EEF6"
+textColor = "#1E293B"
+linkColor = "#2F5D9E"
+borderColor = "#B4C0D3"
+baseRadius = "0.75rem"
+showSidebarBorder = false
+
+[theme.sidebar]
+backgroundColor = "#E8EDF5"
+secondaryBackgroundColor = "#FFFFFF"
+
+[client]
+toolbarMode = "minimal"

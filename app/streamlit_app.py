@@ -5,6 +5,7 @@ Run locally:  streamlit run app/streamlit_app.py
 Set GEP_ARTIFACTS to point the app at a different artifacts folder (used by the tests).
 """
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -15,14 +16,36 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT))
 import charts as C  # noqa: E402
+import theme as THEME  # noqa: E402
 import live_pages as LIVE  # noqa: E402  (interactive pages: analyse / plan / peeking / targeting / SQL)
 
 ART = Path(os.environ.get("GEP_ARTIFACTS", ROOT / "artifacts"))
 MEMOS = ROOT / "docs" / "memos"
 st.set_page_config(page_title="Growth Experimentation Platform", layout="wide")
 
-PAGES = ["Overview", *LIVE.PAGES, "How it works", "SQL layer", "Decision scorecard", "Trust checks", "Statistics lab", "Who gets the offer?",
-         "Real data (Criteo)", "Platform validation", "Decision memos", "Limits & honesty"]
+GITHUB_URL = "https://github.com/DeepShah111/growth-experimentation-platform"
+API_DOCS_URL = "https://growth-experimentation-platform.onrender.com/docs"
+
+# The sidebar is grouped so a visitor sees a path, not a list of 16 pages.
+NAV = {
+    "START HERE": ["Overview"],
+    "TRY IT LIVE": [*LIVE.PAGES],
+    "HOW IT'S BUILT": ["How it works", "SQL layer"],
+    "EVIDENCE": ["Decision scorecard", "Trust checks", "Statistics lab", "Who gets the offer?", "Real data (Criteo)",
+                 "Platform validation", "Decision memos"],
+    "LIMITS": ["Limits & honesty"],
+}
+PAGES = [p for group in NAV.values() for p in group]
+SLUG = {p: re.sub(r"[^a-z0-9]+", "-", p.lower()).strip("-") for p in PAGES}
+BY_SLUG = {v: k for k, v in SLUG.items()}
+
+
+def go(target: str, **state):
+    """Button callback: open a page, optionally presetting widget values on it (runs before the next script run)."""
+    st.session_state["page"] = target
+    for k, v in state.items():
+        st.session_state[k] = v
+    st.query_params["page"] = SLUG[target]
 
 
 # ------------------------------------------------------------------------------------------------ helpers
@@ -42,11 +65,22 @@ def chart(ch, caption: str | None = None):
 
 
 def explain(what: str, why: str, how_to_read: str | None = None):
+    """One visible sentence; the rest is one click away, so the chart is not buried under text."""
     with st.container(border=True):
         st.markdown(f"**What this shows.** {what}")
-        st.markdown(f"**Why it matters.** {why}")
-        if how_to_read:
-            st.markdown(f"**How to read it.** {how_to_read}")
+        with st.expander("Why it matters and how to read it"):
+            st.markdown(f"**Why it matters.** {why}")
+            if how_to_read:
+                st.markdown(f"**How to read it.** {how_to_read}")
+
+
+def show(d, build, caption: str | None = None, name: str = "", how: str = ""):
+    """Draw a chart from a CSV, or say which file is missing.  (A one-line `a if x else b` expression made Streamlit
+    print its None result on the page; a real if/else does not.)"""
+    if d is None:
+        missing(name, how)
+    else:
+        chart(build(d), caption)
 
 
 def pct(x, d=1, plus=True):
@@ -78,83 +112,93 @@ def get_row(df, col, val):
     return r.iloc[0] if len(r) else None
 
 
-# A roomier navigation panel: wider, larger labels, a clear highlight on the page you are on.
-st.markdown("""
-<style>
-/* Navigation panel: scales with the screen (about 18% of it, never below 15rem or above 18.5rem) so the content keeps the room. */
-section[data-testid="stSidebar"] { width: clamp(15rem, 18vw, 18.5rem) !important; min-width: clamp(15rem, 18vw, 18.5rem) !important; }
-section[data-testid="stSidebar"] > div:first-child { width: clamp(15rem, 18vw, 18.5rem) !important; }
-[data-testid="stSidebar"] h1 { font-size: 1.35rem; line-height: 1.25; padding-bottom: .3rem; }
-[data-testid="stSidebar"] div[role="radiogroup"] { gap: .1rem; }
-[data-testid="stSidebar"] div[role="radiogroup"] label { padding: .4rem .6rem; border-radius: 8px; width: 100%; }
-[data-testid="stSidebar"] div[role="radiogroup"] label p { font-size: 1rem; }
-[data-testid="stSidebar"] div[role="radiogroup"] label:hover { background: rgba(120, 140, 255, .14); }
-[data-testid="stSidebar"] div[role="radiogroup"] label:has(input:checked) { background: rgba(120, 140, 255, .26); font-weight: 600; }
-[data-testid="stSidebar"] [data-testid="stCaptionContainer"] { font-size: .8rem; }
-/* Metric values: wrap long text (such as an interval) instead of cutting it off with an ellipsis. */
-[data-testid="stMetricValue"] { font-size: 1.7rem; }
-[data-testid="stMetricValue"] > div { white-space: normal !important; overflow: visible !important; text-overflow: clip !important; line-height: 1.2; }
-</style>
-""", unsafe_allow_html=True)
+THEME.apply()                                   # colours, type and component styles live in app/theme.py
 
+if "page" not in st.session_state:
+    st.session_state["page"] = BY_SLUG.get(str(st.query_params.get("page", "")), "Overview")
+page = st.session_state["page"]
 st.sidebar.title("Growth Experimentation Platform")
-page = st.sidebar.radio("Section", PAGES)
-st.sidebar.caption("Live pages run on REAL randomised data (Hillstrom e-mail test, Criteo ads test) and on a simulated app whose true "
-                   "effects are known, so the platform can be checked against the truth.")
+st.sidebar.markdown('<div class="gep-tag">A/B-testing lab: simulated truth plus real data</div>', unsafe_allow_html=True)
+for group, items in NAV.items():                # one card per group of pages
+    with st.sidebar.container(border=True):
+        st.markdown(f'<div class="gep-group">{group}</div>', unsafe_allow_html=True)
+        for p in items:
+            st.button(p, key=f"nav_{SLUG[p]}", on_click=go, args=(p,), type="primary" if p == page else "tertiary", width="stretch")
+with st.sidebar.container(border=True):
+    st.markdown('<div class="gep-note">Live pages run on real randomised data (Hillstrom e-mail test, Criteo ads test) and on a simulated '
+                'app whose true effects are known, so the platform can be checked against the truth.</div>', unsafe_allow_html=True)
 
 # ================================================================================================ OVERVIEW
 if page in LIVE.PAGES:
     LIVE.render(page)
 
 elif page == "Overview":
-    st.title("Growth Experimentation Platform")
-    st.markdown("##### Which experiment results can we trust, what should ship, and who should get the offer?")
-    st.info("Which experiment results can be trusted, what should ship, and who should get the offer. The platform runs on **real randomised "
-            "data** (Hillstrom e-mail test, Criteo ads test) and on a **simulated grocery app with nine planted experiments**, where the true "
-            "answer is known and the analysis can be graded. Open **Analyze an experiment** to try it: change a setting and the decision changes.")
     sc, pk = scorecard(), read("peeking_false_positive_rate.csv")
-    k1, k2, k3, k4 = st.columns(4)
-    if sc is not None:
-        k1.metric("Experiments analysed", len(sc))
-        k2.metric("Caught as untrustworthy", int((sc.decision == "DO NOT TRUST").sum()), help="Planted assignment bug in exp_006")
-    if pk is not None:
-        daily = pk[pk.strategy.str.contains("every day") & pk.strategy.str.contains("naive")].false_positive_rate
-        once = pk[pk.strategy.str.contains("1 look")].false_positive_rate
-        if len(daily) and len(once):
-            k3.metric("False wins from daily peeking", pct(daily.iloc[0], plus=False), delta=f"vs {pct(once.iloc[0], plus=False)} with one look", delta_color="off")
-    if sc is not None:
-        r8 = get_row(sc, "experiment", "exp_008")
-        if r8 is not None and pd.notna(r8.get("net_value")):
-            k4.metric("Offer sent to everyone", f"INR {r8.net_value:,.2f} per user", help="Assumed INR 50 per order, INR 3 per user shown the offer")
+    st.title("Growth Experimentation Platform")
+    st.markdown('<div class="gep-lead">I built a <b>simulated grocery-delivery app where I know the true effect of nine A/B tests</b>, then checked whether '
+                'standard analysis methods find it. The same checks also run on <b>real randomised data</b> (Hillstrom e-mail test, Criteo ads test).</div>',
+                unsafe_allow_html=True)
+    facts = ([f"{len(sc)} simulated experiments"] if sc is not None else []) + ["100,000 simulated users", "167 automated tests", "CI on every push"]
+    tech = ["Python", "DuckDB SQL", "SciPy", "scikit-learn", "FastAPI", "Docker"]
+    st.markdown('<div class="gep-chips">' + "".join(f'<span class="gep-chip fact">{f}</span>' for f in facts)
+                + "".join(f'<span class="gep-chip">{t}</span>' for t in tech) + "</div>", unsafe_allow_html=True)
 
-    st.subheader("The three questions")
+    st.subheader("Three things it finds (click one to try it)")
     a, b, c = st.columns(3)
     with a:
         with st.container(border=True):
-            st.markdown("### 1. Can we trust it?")
-            st.write("Before reading any result, check that the experiment was run properly: users split as planned, enough users, no peeking, no duplicate or late data.")
-            st.caption("See: Trust checks, Statistics lab")
+            st.markdown('<span class="gep-card"></span>', unsafe_allow_html=True)
+            st.markdown("##### 1. A broken experiment")
+            if sc is not None:
+                st.metric("Caught as untrustworthy", f"{int((sc.decision == 'DO NOT TRUST').sum())} of {len(sc)}", delta="planted assignment bug in exp_006",
+                          delta_color="off", delta_arrow="off")
+            st.write("A logging bug in one test makes a zero-effect change look like a +13% to +19% win. The trust checks flag it before anyone ships it.")
+            st.button("Catch it yourself", key="ov_try_broken", on_click=go, args=("Analyze an experiment",),
+                      kwargs={"an_src": LIVE.SIM, "an_exp": "exp_006"}, width="stretch")
     with b:
         with st.container(border=True):
-            st.markdown("### 2. What should ship?")
-            st.write("A scorecard turns the statistics into one call per experiment: SHIP, ITERATE, INCONCLUSIVE or DO NOT TRUST, with the reasons and the money.")
-            st.caption("See: Decision scorecard, Decision memos")
+            st.markdown('<span class="gep-card"></span>', unsafe_allow_html=True)
+            st.markdown("##### 2. Peeking fools you")
+            if pk is not None:
+                daily = pk[pk.strategy.str.contains("every day") & pk.strategy.str.contains("naive")].false_positive_rate
+                once = pk[pk.strategy.str.contains("1 look")].false_positive_rate
+                if len(daily) and len(once):
+                    st.metric("False wins from daily peeking", pct(daily.iloc[0], plus=False), delta=f"vs {pct(once.iloc[0], plus=False)} with one look", delta_color="off")
+            st.write("Checking a dashboard every day and stopping at the first 'significant' result turns a 5% error rate into a much bigger one.")
+            st.button("Play with the simulator", key="ov_try_peeking", on_click=go, args=("Peeking simulator",), width="stretch")
     with c:
         with st.container(border=True):
-            st.markdown("### 3. Who gets the offer?")
-            st.write("Models predict which users the offer helps. Sending it to everyone loses money; sending it to the right users earns it.")
-            st.caption("See: Who gets the offer?")
+            st.markdown('<span class="gep-card"></span>', unsafe_allow_html=True)
+            st.markdown("##### 3. Do not send it to everyone")
+            if sc is not None:
+                r8 = get_row(sc, "experiment", "exp_008")
+                if r8 is not None and pd.notna(r8.get("net_value")):
+                    st.metric("Offer sent to everyone", f"INR {r8.net_value:,.2f} per user", delta="assumed INR 50/order, INR 3/offer",
+                              delta_color="off", delta_arrow="off")
+            st.write("The win-back offer raises orders, but at the assumed costs it loses money overall. Sending it only to the users it helps earns money.")
+            st.button("See who should get it", key="ov_try_offer", on_click=go, args=("Who gets the offer?",), width="stretch")
+
+    st.markdown("##### Or start with a real result")
+    r1, r2, r3, r4 = st.columns(4)
+    r1.button("Analyze the real e-mail test", key="ov_go_real", on_click=go, args=("Analyze an experiment",), kwargs={"an_src": LIVE.HILLSTROM.label}, width="stretch")
+    r2.button("Plan how many users a test needs", key="ov_go_plan", on_click=go, args=("Plan an experiment",), width="stretch")
+    r3.button("Write SQL on the warehouse", key="ov_go_sql", on_click=go, args=("SQL workbench",), width="stretch")
+    r4.button("Read a decision memo", key="ov_go_memo", on_click=go, args=("Decision memos",), width="stretch")
 
     if sc is not None:
-        st.subheader("Every experiment at a glance")
+        st.subheader("Every simulated experiment at a glance")
         chart(C.forest_chart(sc), "Each line is the measured lift with its 95% interval. Green = ship, amber = fix first, grey = cannot tell, red = broken. "
                                   "The dashed green line is the 3% lift worth shipping (an assumption).")
+        st.caption("Of the nine calls, two are documented misses (a fading effect and a segment-only effect). See Limits & honesty.")
 
     st.subheader("How it is built")
     st.write("Raw events are cleaned in SQL, turned into one row per user, and then either read with statistics or used to train uplift models. "
              "Open **How it works** for the full picture, or **SQL layer** to see the actual queries.")
     with st.expander("Show the architecture diagram"):
         show_image("architecture.png")
+    l1, l2, _ = st.columns([1, 1, 2])
+    l1.link_button("Source code on GitHub", GITHUB_URL, width="stretch")
+    l2.link_button("REST API docs", API_DOCS_URL, width="stretch")
 
 # ================================================================================================ HOW IT WORKS
 elif page == "How it works":
@@ -236,10 +280,10 @@ elif page == "SQL layer":
                 chart(C.dq_chart(d), "Flat over time, as a healthy pipeline should be. A sudden jump would signal a tracking problem.")
         elif key == "funnel":
             d = read("sql/funnel_by_device.csv")
-            chart(C.funnel_chart(d), "Web converts far worse at the last step.") if d is not None else missing("sql/funnel_by_device.csv")
+            show(d, C.funnel_chart, "Web converts far worse at the last step.", "sql/funnel_by_device.csv")
         elif key == "retention":
             d = read("sql/weekly_retention.csv")
-            chart(C.retention_chart(d), "Most new users drop out in the first week; a long tail stays.") if d is not None else missing("sql/weekly_retention.csv")
+            show(d, C.retention_chart, "Most new users drop out in the first week; a long tail stays.", "sql/weekly_retention.csv")
         elif key == "sessions":
             d = read("sql/sessionization_check.csv")
             if d is None:
@@ -248,7 +292,7 @@ elif page == "SQL layer":
                 chart(C.sessions_chart(d), "Rebuilding sessions from gaps gives slightly fewer sessions than the app logged: some logged sessions start within 30 minutes of the previous one.")
         elif key == "revenue":
             d = read("sql/daily_revenue_trends.csv")
-            chart(C.revenue_trend_chart(d), "A weekly rhythm and a gentle downward drift; the final partial day is hidden.") if d is not None else missing("sql/daily_revenue_trends.csv")
+            show(d, C.revenue_trend_chart, "A weekly rhythm and a gentle downward drift; the final partial day is hidden.", "sql/daily_revenue_trends.csv")
         elif key == "products":
             d = read("sql/top_products_per_category.csv")
             if d is None:
@@ -267,7 +311,7 @@ elif page == "SQL layer":
                 chart(C.rfm_chart(d), "A small group of 'champions' brings in about half of all revenue. Segment names are rule outputs on simulated data.")
         elif key == "streaks":
             d = read("sql/activity_streaks.csv")
-            chart(C.streaks_chart(d), "Most users are active for only 1 to 3 days in a row (streaks above 20 days are rare and not shown).") if d is not None else missing("sql/activity_streaks.csv")
+            show(d, C.streaks_chart, "Most users are active for only 1 to 3 days in a row (streaks above 20 days are rare and not shown).", "sql/activity_streaks.csv")
         else:
             st.info("This query builds the table the statistics and the models read: one row per assigned user, with outcomes after assignment (`orders_in`, `revenue_in`) "
                     "and behaviour from the 28 days before (`orders_pre`, `revenue_pre`, `sessions_pre`) plus profile fields.")
@@ -327,20 +371,20 @@ elif page == "Trust checks":
                 "If the split is off, the assignment is broken and any lift is meaningless. This is called a sample-ratio mismatch.",
                 "Dots sit on the dashed 50% line when all is well. The red dot (exp_006) is the planted bug: low-activity treated users were dropped, which fakes a lift.")
         sc = scorecard()
-        chart(C.srm_chart(sc)) if sc is not None else missing("scorecard.csv")
+        show(sc, C.srm_chart, name="scorecard.csv")
         st.caption("exp_004 is amber: its split is slightly unusual (p = 0.062) but not broken.")
     with t2:
         explain("For each experiment: what a simple comparison gives (naive), what the variance-reduced estimate gives (CUPED), and the true effect we built in.",
                 "It checks the methods against the truth. CUPED gives the same answer with tighter intervals, but it cannot repair a broken experiment.",
                 "Green diamonds are the truth. Look at exp_006: the truth is 0, yet both estimates say +13% to +19%. exp_004 and exp_005 are special cases (an effect that fades, and an effect only for new users).")
         fl = read("first_look_verdicts.csv")
-        chart(C.truth_chart(fl)) if fl is not None else missing("first_look_verdicts.csv", "Run python -m src.experiments.first_look")
+        show(fl, C.truth_chart, name="first_look_verdicts.csv", how="Run python -m src.experiments.first_look")
     with t3:
         explain("The share of duplicate events and late-arriving events, day by day, found with SQL.",
                 "Duplicates inflate counts and late events change yesterday's numbers after the report is sent. A monitor like this catches pipeline problems early.",
                 "The lines should be flat. The simulator plants about 0.6% duplicates and 1.5% late events, and the monitor finds both.")
         d = read("sql/data_quality_events.csv")
-        chart(C.dq_chart(d)) if d is not None else missing("sql/data_quality_events.csv")
+        show(d, C.dq_chart, name="sql/data_quality_events.csv")
 
 # ================================================================================================ STATISTICS LAB
 elif page == "Statistics lab":
@@ -379,13 +423,13 @@ elif page == "Statistics lab":
                 "Run 20 harmless experiments and one will look like a winner about 6 times in 10 by chance. A correction (Holm) keeps the whole family at about 5%.",
                 "Red = no correction (measured), pink = the textbook formula, green = with Holm.")
         d = read("family_wise_error.csv")
-        chart(C.fwer_chart(d)) if d is not None else missing("family_wise_error.csv", "Run python -m src.experiments.studies multiple")
+        show(d, C.fwer_chart, name="family_wise_error.csv", how="Run python -m src.experiments.studies multiple")
         mv = read("multiple_testing_verdicts.csv")
         if mv is not None:
             with st.expander("Which experiments survive each correction?"):
-                show = mv[["experiment", "name", "cuped_lift", "p_value", "srm_ok", "raw_p<0.05", "bonferroni", "holm", "benjamini_hochberg"]].copy()
-                show["cuped_lift"] = show.cuped_lift.map(pct); show["p_value"] = show.p_value.map(fmt_p)
-                st.dataframe(show, width="stretch", hide_index=True)
+                tbl = mv[["experiment", "name", "cuped_lift", "p_value", "srm_ok", "raw_p<0.05", "bonferroni", "holm", "benjamini_hochberg"]].copy()
+                tbl["cuped_lift"] = tbl.cuped_lift.map(pct); tbl["p_value"] = tbl.p_value.map(fmt_p)
+                st.dataframe(tbl, width="stretch", hide_index=True)
     with tabs[3]:
         explain("Two checks on one experiment pair. Left: does the homepage redesign's lift fade as users get used to it (novelty)? Right: does the checkout button work the same with and without the redesign (interaction)?",
                 "A novelty bump looks great in week one and disappears. Two overlapping experiments can distort each other.",
@@ -578,5 +622,5 @@ else:
 - **Hyper-parameters were fixed, not tuned.** No other model family was benchmarked.
 - **100,000 simulated users** on a laptop-sized database says nothing about performance at production scale. Query tuning was not covered.
 - **No marketplace effects.** Users do not affect each other in the simulation (no shared couriers or supply), which real delivery apps cannot ignore.
-- **Prototype, not production.** There is no live data feed, scoring API or monitoring.
+- **Prototype, not production.** A small FastAPI service exposes the same analysis engine as a demo, but there is no live data feed, scheduled scoring or monitoring.
 """)

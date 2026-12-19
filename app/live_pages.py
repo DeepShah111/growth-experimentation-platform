@@ -71,12 +71,22 @@ def source_options() -> list[str]:
     return [*opts, SIM, UPLOAD]
 
 
-def explain(what: str, why: str, how: str | None = None):
+def explain(what: str, why: str, how: str | None = None, try_it: str | None = None):
+    """The first sentence and a concrete thing to try stay visible; the rest is one click away."""
     with st.container(border=True):
         st.markdown(f"**What this does.** {what}")
-        st.markdown(f"**Why it matters.** {why}")
-        if how:
-            st.markdown(f"**How to use it.** {how}")
+        if try_it:
+            st.markdown(f"**Try this.** {try_it}")
+        with st.expander("Why it matters and how to use it"):
+            st.markdown(f"**Why it matters.** {why}")
+            if how:
+                st.markdown(f"**How to use it.** {how}")
+
+
+def _preset(**state):
+    """Button callback: set widget values (runs before the page is drawn again)."""
+    for k, v in state.items():
+        st.session_state[k] = v
 
 
 def _economics_defaults(source: str, outcome: str, exp: str | None = None) -> tuple[float, float, str]:
@@ -151,12 +161,12 @@ def _render_result(res: dict, cfg: AnalysisConfig, spec, extra: dict):
     arms = res["arms"]
     for r in arms.itertuples():
         with st.container(border=True):
-            top = st.columns([1.7, 1.1, 1.7, 1.1, 1.2])
-            top[0].markdown(f"### {r.arm}  \n:{COLOUR[r.decision]}[**{r.decision}**]")
-            top[1].metric("Lift vs control", f"{r.lift:+.1%}", help="Relative change in the average outcome per user")
-            top[2].metric("95% interval", f"{r.ci_low:+.1%} to {r.ci_high:+.1%}")
-            top[3].metric("Adjusted p (Holm)", "n/a" if pd.isna(r.p_adj) else (f"{r.p_adj:.2g}"))
-            top[4].metric("Detectable lift", "n/a" if pd.isna(r.mde) else f"{r.mde:.1%}", help="The smallest relative lift this sample could reliably detect, given its size and variance")
+            st.markdown(f"### {r.arm} &nbsp; :{COLOUR[r.decision]}[**{r.decision}**]")        # title on its own row: the four numbers get the full width
+            top = st.columns([1, 1.9, 1, 1])
+            top[0].metric("Lift vs control", f"{r.lift:+.1%}", help="Relative change in the average outcome per user")
+            top[1].metric("95% interval", f"{r.ci_low:+.1%} to {r.ci_high:+.1%}")
+            top[2].metric("Adjusted p (Holm)", "n/a" if pd.isna(r.p_adj) else (f"{r.p_adj:.2g}"))
+            top[3].metric("Detectable lift", "n/a" if pd.isna(r.mde) else f"{r.mde:.1%}", help="The smallest relative lift this sample could reliably detect, given its size and variance")
             st.write(r.reasons)
             if cfg.value_per_unit is not None and pd.notna(r.net_value):
                 st.caption(f"Profit if shipped to everyone: **{cfg.currency} {r.net_value:+.3f} per user** "
@@ -164,6 +174,8 @@ def _render_result(res: dict, cfg: AnalysisConfig, spec, extra: dict):
     st.altair_chart(C.arms_forest_chart(arms, cfg.min_effect), width="stretch")
     st.caption("Dashed green line = the smallest lift you said is worth shipping. An interval that is entirely to the right of it is a clear win.")
     for n in res["notes"]:
+        if "0% narrower" in n:           # not a failure: these columns simply do not predict the outcome on this data
+            n = "the pre-experiment columns barely predict the outcome here, so adjusting for them does not narrow the interval"
         st.caption(f"Note: {n}")
     with st.expander("All numbers"):
         show = arms[["arm", "n_treat", "n_ctrl", "mean_treat", "mean_ctrl", "naive_lift", "naive_p", "adj_lift", "adj_p", "p_adj",
@@ -180,12 +192,20 @@ def _render_result(res: dict, cfg: AnalysisConfig, spec, extra: dict):
 
 def page_analyze():
     st.header("Analyze an experiment")
-    explain("Takes any randomised experiment table and returns a trust-checked decision per treatment arm: sample-ratio check, "
-            "relative lift with an interval, noise reduction from pre-experiment columns, multiple-testing correction, power, "
-            "guardrail and profit.",
-            "A lift is only worth acting on if the split was fair, the sample could detect it and it pays for itself. "
+    explain("Takes a randomised experiment table and returns a trust-checked decision per treatment arm: SHIP, ITERATE, INCONCLUSIVE or DO NOT TRUST.",
+            "A lift is only worth acting on if the split was fair, the sample could detect it and it pays for itself. The checks are: sample-ratio test, "
+            "relative lift with an interval, noise reduction from pre-experiment columns, multiple-testing correction, power, guardrail and profit. "
             "This is the same engine the REST API runs.",
-            "Pick a dataset, then move the controls on the left. The decision on the right updates immediately.")
+            "Pick a dataset, then move the controls on the left. The decision on the right updates immediately.",
+            try_it="Switch Outcome to 'spend' (Hillstrom), or raise the cost of treating one user, and watch SHIP turn into ITERATE.")
+    p1, p2, p3 = st.columns(3)
+    p1.button("Real e-mail test (Hillstrom)", key="an_p_real", on_click=_preset, kwargs={"an_src": HILLSTROM.label}, width="stretch",
+              disabled=not hillstrom_available())
+    p2.button("Catch the broken experiment", key="an_p_bug", on_click=_preset, kwargs={"an_src": SIM, "an_exp": "exp_006"}, width="stretch",
+              help="exp_006 has a planted logging bug that fakes a lift")
+    p3.button("Real ads test (Criteo)", key="an_p_criteo", on_click=_preset, kwargs={"an_src": CRITEO.label}, width="stretch",
+              disabled=not criteo_available(),
+              help=None if criteo_available() else "The Criteo sample is not bundled with the live app. Its results are on the 'Real data (Criteo)' page.")
     picked = _pick_data("an")
     if picked is None:
         return
@@ -197,10 +217,17 @@ def page_analyze():
         covs = st.multiselect("Adjust for pre-experiment columns", [c for c in (spec.covariates or ()) if c != outcome],
                               default=[c for c in spec.covariates if c != outcome],
                               key=f"an_cov_{spec.key}", help="Multi-covariate CUPED: same lift, usually a narrower interval.")
-        guard_opts = ["none", *[g for g in spec.guardrails if g != outcome]]
-        guard = st.selectbox("Guardrail metric (must not get worse)", guard_opts, key="an_guard")
-        alpha = st.slider("Significance level (family-wise)", 0.01, 0.10, 0.05, 0.01, key="an_alpha")
         bar = st.slider("Smallest lift worth shipping", 0, 30, 3, 1, format="%d%%", key="an_bar") / 100
+        guard_opts = ["none", *[g for g in spec.guardrails if g != outcome]]
+        with st.expander("Advanced settings (guardrail, significance level, planned split)"):
+            guard = st.selectbox("Guardrail metric (must not get worse)", guard_opts, key="an_guard")
+            alpha = st.slider("Significance level (family-wise)", 0.01, 0.10, 0.05, 0.01, key="an_alpha")
+            arms_all = sorted(df[spec.variant].astype(str).unique())
+            split = None
+            if st.checkbox("The planned split was NOT equal", key="an_split"):
+                shares = {a: st.number_input(f"Planned share of '{a}' (%)", 0.0, 100.0, round(100 / len(arms_all), 1), 1.0, key=f"an_sh_{a}") for a in arms_all}
+                if sum(shares.values()) > 0:
+                    split = {a: s / 100 for a, s in shares.items()}
         use_econ = st.checkbox("Include unit economics", value=spec.key != "upload", key="an_econ")
         v0, c0, cur0 = _economics_defaults(_source_of(spec), outcome, extra.get("exp"))
         value = cost = None
@@ -210,12 +237,6 @@ def page_analyze():
                                     key=f"an_val_{spec.key}_{outcome}", help="Money per unit of the outcome: margin per order, per conversion, or per dollar of spend")
             cost = st.number_input("Cost of treating one user", min_value=0.0, value=float(c0), step=0.05, key=f"an_cost_{spec.key}")
             currency = st.text_input("Currency label", cur0, max_chars=5, key="an_cur")
-        arms_all = sorted(df[spec.variant].astype(str).unique())
-        split = None
-        if st.checkbox("The planned split was NOT equal", key="an_split"):
-            shares = {a: st.number_input(f"Planned share of '{a}' (%)", 0.0, 100.0, round(100 / len(arms_all), 1), 1.0, key=f"an_sh_{a}") for a in arms_all}
-            if sum(shares.values()) > 0:
-                split = {a: s / 100 for a, s in shares.items()}
     with right:
         cfg = AnalysisConfig(control=spec.control, alpha=alpha, min_effect=bar, planned_split=split, value_per_unit=value,
                              cost_per_treated=cost or 0.0, currency=currency, guardrail=None if guard == "none" else guard)
@@ -233,7 +254,8 @@ def page_plan():
     st.header("Plan an experiment")
     explain("Works out how many users and how many days a test needs before you run it, and what you could detect with the traffic you have.",
             "Most 'inconclusive' results are tests that were never able to see the effect. Planning turns that into a decision made in advance.",
-            "Set the baseline and the lift you care about. Everything updates as you move a slider.")
+            "Set the baseline and the lift you care about. Everything updates as you move a slider.",
+            try_it="Halve 'Smallest relative lift you want to detect' (10% to 5%) and watch the users needed roughly quadruple.")
     presets = {"Type my own numbers": None}
     if hillstrom_available():
         h = hillstrom_df()
@@ -302,7 +324,8 @@ def page_peeking():
     st.header("Peeking simulator")
     explain("Runs thousands of A/A tests (no real effect) and counts how often a stopping rule still declares a win.",
             "Checking a dashboard daily and stopping at the first p < 0.05 turns a 5% false-positive rate into something much larger.",
-            "Move the number of looks. Compare the naive rule with the boundaries that keep the error at 5%.")
+            "Move the number of looks. Compare the naive rule with the boundaries that keep the error at 5%.",
+            try_it="Drag 'How many times you look' from 1 to 20 and watch the red bar climb far above the 5% you intended.")
     c1, c2 = st.columns(2)
     looks = c1.slider("How many times you look at the result", 1, 30, 10, 1, key="pk_looks")
     alpha = c2.slider("Significance level", 0.01, 0.10, 0.05, 0.01, key="pk_alpha")
@@ -314,7 +337,8 @@ def page_peeking():
              f"(target {alpha:.0%}). Simulated in {time.time() - t0:.1f}s from 30,000 A/A tests.")
     st.markdown("**False wins as the number of looks grows**")
     st.altair_chart(C.peeking_line(sequential.fpr_by_looks(30, alpha, 15_000)), width="stretch")
-    st.caption("Fixes: decide the sample size in advance (Plan page), look once, or use a sequential boundary such as O'Brien-Fleming that is strict early and relaxed late.")
+    st.caption("Fixes: decide the sample size in advance (Plan page), look once, or use a sequential boundary such as O'Brien-Fleming that is strict early and relaxed late. "
+               "The exact rate depends on how many times you look; the Overview figure comes from the platform's saved daily-peeking study.")
 
 
 # ================================================================================================ TARGETING
@@ -337,7 +361,12 @@ def page_targeting():
     explain("Trains uplift models (S, T and X learners, cross-fitted so every user is scored by a model that never saw them) and shows "
             "what it would earn to treat only the users the model picks, at the value and cost you set.",
             "A treatment that wins on average can still lose money, and a model can look good by luck. The page shows both honestly.",
-            "Choose the data, then move value and cost. The profit curve and the recommendation update instantly.")
+            "Choose the data, then move value and cost. The profit curve and the recommendation update instantly.",
+            try_it="Move 'Cost of treating one user' up and watch the recommendation change.")
+    st.info("On real Hillstrom data the honest answer is often 'no model beats random targeting', and the page says so. "
+            "To see a case where targeting does work, use the simulated win-back offer.")
+    st.button("Show the simulated win-back offer (exp_008)", key="tg_p_sim", on_click=_preset,
+              kwargs={"tg_src": SIM, "tg_exp": "exp_008", "tg_out_s": "orders_in", "tg_model": "S-learner"})
     opts = [o for o in source_options() if o != UPLOAD]
     source = st.selectbox("Dataset", opts, key="tg_src")
     exp = None
@@ -359,7 +388,7 @@ def page_targeting():
     a, b = st.columns(2)
     value = a.slider(f"Value of one unit of '{outcome}' ({cur})", 0.0, float(max(v0 * 4, 1.0)), float(v0), float(max(v0 / 50, 0.005)), key=f"tg_val_{source}_{outcome}_{exp}")
     cost = b.slider(f"Cost of treating one user ({cur})", 0.0, float(max(c0 * 6, 1.0)), float(c0), 0.01, key=f"tg_cost_{source}_{exp}")
-    model = st.radio("Targeting model", ["S-learner", "T-learner", "X-learner"], horizontal=True, index=1, key="tg_model")
+    model = st.radio("Targeting model", ["S-learner", "T-learner", "X-learner"], horizontal=True, key="tg_model")
     summ = policy_summary(res, model, value, cost)
     q = res["qini_tbl"].set_index("model")
     works = bool(q.loc[model, "beats_random"])
@@ -402,7 +431,8 @@ def page_sql():
     explain("A real DuckDB warehouse of 12,000 simulated users (users, sessions, events, orders, experiments, assignments) that runs the "
             "project's SQL live, runs a whole experiment analysis in pure SQL, and lets you write your own read-only queries.",
             "SQL is where experiment data starts. Every number on the other pages comes from queries like these.",
-            "Pick a tab. The custom box is read-only, runs with file and network access switched off, and returns at most 1,000 rows.")
+            "Pick a tab. The custom box is read-only, runs with file and network access switched off, and returns at most 1,000 rows.",
+            try_it="Open 'Experiment analysis in pure SQL' to see SQL and Python give the same answer, or write your own query on the last tab.")
     con, _ = warehouse()
     t1, t2, t3 = st.tabs(["Project queries", "Experiment analysis in pure SQL", "Write your own"])
     with t1:

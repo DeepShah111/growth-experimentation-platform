@@ -67,3 +67,13 @@ def test_every_builder_returns_a_valid_altair_spec_on_minimal_data():
     assert C.weekly_chart(wk).to_dict()
     fl = pd.DataFrame({"exp": ["exp_001"], "name": ["a"], "naive_lift": [0.1], "naive_CI±": [0.03], "cuped_lift": [0.11], "cuped_CI±": [0.03], "true_nominal": [0.08]})
     assert C.truth_chart(fl).to_dict()
+
+
+def test_long_labels_are_never_truncated_in_the_forest_and_srm_charts():
+    sc = pd.DataFrame({"experiment": ["exp_001"], "name": ["checkout_button_v2"], "decision": ["INCONCLUSIVE (underpowered)"], "lift": [0.1],
+                       "ci_low": [0.05], "ci_high": [0.15], "n_treat": [10], "n_ctrl": [10], "srm_p": [0.5]})
+    for ch in (C.forest_chart(sc), C.srm_chart(sc)):
+        spec = ch.to_dict()
+        axis_limits = [l["encoding"]["y"].get("axis", {}).get("labelLimit") for l in spec["layer"] if "y" in l.get("encoding", {}) and isinstance(l["encoding"]["y"], dict)]
+        assert any(v and v >= 300 for v in axis_limits)                          # default is 180, which cut "exp_001 checko..."
+        assert spec["config"]["legend"]["labelLimit"] >= 300                      # legend text such as "INCONCLUSIVE (underpowered)"

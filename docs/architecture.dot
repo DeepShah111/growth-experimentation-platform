@@ -39,7 +39,7 @@ digraph G {
 
   subgraph cluster_out { label="6. Outputs"; style="rounded,filled"; fillcolor="#f2f2f2"; color="#b5b5b5";
     art  [label="artifacts/\nCSV + charts"];
-    app  [label="Streamlit app\n12 sections", fillcolor="#d9f0ff"];
+    app  [label="Streamlit app\n16 pages", fillcolor="#d9f0ff"];
     memo [label="Decision memos\nship exp_001 /\ntarget exp_008", fillcolor="#d9f0ff"];
     art -> app;
   }

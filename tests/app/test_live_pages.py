@@ -13,7 +13,7 @@ APP = str(ROOT / "app" / "streamlit_app.py")
 def _open(page, monkeypatch, tmp_path):
     monkeypatch.setenv("GEP_ARTIFACTS", str(tmp_path))
     at = AppTest.from_file(APP, default_timeout=240).run()
-    at.sidebar.radio[0].set_value(page).run()
+    at = next(b for b in at.sidebar.button if b.label == page).click().run()       # the sidebar is grouped buttons, not a radio
     assert not at.exception, at.exception
     return at
 
@@ -86,3 +86,16 @@ def test_sql_workbench_runs_every_project_query_and_rejects_dangerous_sql(monkey
     _by_key(at.text_area, "sq_sql").set_value("SELECT COUNT(*) AS n FROM users").run()
     _by_key(at.button, "sq_run").click().run()
     assert not any("only read-only" in e.value for e in at.error) and not at.exception
+
+
+def test_analyze_preset_button_jumps_to_the_broken_experiment(monkeypatch, tmp_path):
+    at = _open("Analyze an experiment", monkeypatch, tmp_path)
+    _by_key(at.button, "an_p_bug").click().run()
+    assert not at.exception
+    assert ":red[**DO NOT TRUST**]" in " ".join(m.value for m in at.markdown)
+
+
+def test_every_live_page_shows_a_concrete_try_this_line(monkeypatch, tmp_path):
+    for page in ("Analyze an experiment", "Plan an experiment", "Peeking simulator", "Live targeting", "SQL workbench"):
+        at = _open(page, monkeypatch, tmp_path)
+        assert any(m.value.startswith("**Try this.**") for m in at.markdown), page
