@@ -1,0 +1,39 @@
+name: keep-app-awake
+
+# Streamlit Community Cloud puts an app to sleep after 12 hours without a visit.
+# This job visits the live app in a real browser twice an hour and wakes it if needed. (A plain HTTP ping from a monitor does NOT
+# count: it gets a static page back and a sleeping app stays asleep, so a real browser visit is required.)
+on:
+  schedule:
+    - cron: "7,37 * * * *"        # minutes 07 and 37 of every hour (UTC); odd minutes avoid the busy top of the hour. GitHub may start runs late.
+  workflow_dispatch:              # lets you run it by hand from the Actions tab
+
+permissions:
+  contents: read
+
+concurrency:                     # never run two visits at once
+  group: keep-awake
+  cancel-in-progress: false
+
+jobs:
+  visit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install playwright
+      - run: playwright install --with-deps chromium
+      - name: Visit the app (wakes it if asleep)
+        run: python scripts/keep_awake.py
+        env:
+          APP_URL: https://growth-experimentation-platform.streamlit.app
+      - name: Keep a screenshot if it failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: keep-awake-failure
+          path: keep_awake_failure.png
+          if-no-files-found: ignore
