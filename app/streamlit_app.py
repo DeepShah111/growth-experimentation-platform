@@ -138,7 +138,7 @@ elif page == "Overview":
     st.markdown('<div class="gep-lead">I built a <b>simulated grocery-delivery app where I know the true effect of nine A/B tests</b>, then checked whether '
                 'standard analysis methods find it. The same checks also run on <b>real randomised data</b> (Hillstrom e-mail test, Criteo ads test).</div>',
                 unsafe_allow_html=True)
-    facts = ([f"{len(sc)} simulated experiments"] if sc is not None else []) + ["100,000 simulated users", "167 automated tests", "CI on every push"]
+    facts = ([f"{len(sc)} simulated experiments"] if sc is not None else []) + ["100,000 simulated users", "172 automated tests", "CI on every push"]
     tech = ["Python", "DuckDB SQL", "SciPy", "scikit-learn", "FastAPI", "Docker"]
     st.markdown('<div class="gep-chips">' + "".join(f'<span class="gep-chip fact">{f}</span>' for f in facts)
                 + "".join(f'<span class="gep-chip">{t}</span>' for t in tech) + "</div>", unsafe_allow_html=True)

@@ -99,6 +99,12 @@ hr { border-color: var(--line); }
 [data-testid="stHorizontalBlock"]:has(.gep-card) [data-testid="stLayoutWrapper"] > [data-testid="stVerticalBlock"] { height: 100%; display: flex; flex-direction: column; }
 [data-testid="stHorizontalBlock"]:has(.gep-card) [data-testid="stLayoutWrapper"] > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"]:last-child { margin-top: auto; }
 [data-testid="stHorizontalBlock"]:has(.gep-card) [data-testid="stMetric"] { min-height: 5.9rem; }
+
+/* Analyze page decision cards: long numbers such as "+71.9% to +165.0%" must fit their column, not run into the next one. */
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .gep-decision) [data-testid="stMetricValue"],
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .gep-decision) [data-testid="stMetricValue"] * {
+  font-size: clamp(1rem, 1.55vw, 1.6rem); white-space: normal !important; overflow-wrap: anywhere; line-height: 1.2; }
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .gep-decision) [data-testid="stMetricLabel"] { font-size: .8rem; }
 """
 
 

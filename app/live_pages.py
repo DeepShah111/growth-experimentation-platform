@@ -161,8 +161,9 @@ def _render_result(res: dict, cfg: AnalysisConfig, spec, extra: dict):
     arms = res["arms"]
     for r in arms.itertuples():
         with st.container(border=True):
+            st.markdown('<span class="gep-decision"></span>', unsafe_allow_html=True)          # marker: lets theme.py size the four numbers to fit
             st.markdown(f"### {r.arm} &nbsp; :{COLOUR[r.decision]}[**{r.decision}**]")        # title on its own row: the four numbers get the full width
-            top = st.columns([1, 1.9, 1, 1])
+            top = st.columns([1.35, 2.3, 1.3, 1.3])
             top[0].metric("Lift vs control", f"{r.lift:+.1%}", help="Relative change in the average outcome per user")
             top[1].metric("95% interval", f"{r.ci_low:+.1%} to {r.ci_high:+.1%}")
             top[2].metric("Adjusted p (Holm)", "n/a" if pd.isna(r.p_adj) else (f"{r.p_adj:.2g}"))
