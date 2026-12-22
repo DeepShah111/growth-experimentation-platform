@@ -4,7 +4,7 @@
 
 [![tests](https://github.com/DeepShah111/growth-experimentation-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/DeepShah111/growth-experimentation-platform/actions/workflows/ci.yml)
 ![python](https://img.shields.io/badge/python-3.11%20%7C%203.12-blue)
-![tests-count](https://img.shields.io/badge/tests-167-brightgreen)
+![tests-count](https://img.shields.io/badge/tests-172-brightgreen)
 ![stack](https://img.shields.io/badge/stack-DuckDB%20%7C%20SciPy%20%7C%20scikit--learn%20%7C%20Streamlit%20%7C%20FastAPI%20%7C%20Docker-lightgrey)
 
 ## Live links
@@ -17,11 +17,19 @@
 | Source code | https://github.com/DeepShah111/growth-experimentation-platform | This repository |
 | Detailed project guide (PDF) | [docs/Growth_Experimentation_Platform_Project_Guide.pdf](docs/Growth_Experimentation_Platform_Project_Guide.pdf) | 86-page guide: every concept, every page, every parameter |
 
-> **Free hosting note.** Both services run on free tiers and go to sleep when idle. The first visit after a quiet period can take **about a minute** to wake up; after that it is fast. Open the links a few minutes before showing them to anyone.
+> **Free hosting note.** Both services run on free tiers. A scheduled job visits the app twice an hour to keep it awake (see [Keeping the free app awake](#keeping-the-free-app-awake)), but this is best-effort: if you ever see a "gone to sleep" page, click its wake-up button and wait about a minute. The REST API sleeps after 15 minutes without requests, so its first call can also take about a minute.
+
+<p align="center">
+  <img src="assets/screenshots/01_overview.png" alt="Overview page of the live app: three headline findings" width="900">
+</p>
+
+*The live app's Overview page. Seven screenshots, each explained, are in the [App tour](#app-tour-the-live-app-in-pictures).*
 
 ---
 
 ## Table of contents
+
+**New here? Start with the [App tour](#app-tour-the-live-app-in-pictures) (7 screenshots with explanations).** Then:
 
 1. [What this project is](#1-what-this-project-is)
 2. [Try it in two minutes](#2-try-it-in-two-minutes)
@@ -43,6 +51,142 @@
 18. [Roadmap](#18-roadmap)
 19. [Data sources and attribution](#19-data-sources-and-attribution)
 20. [Author](#20-author)
+
+---
+
+## App tour: the live app in pictures
+
+These are screenshots of the deployed app. The menu on the left is grouped into five cards (*Start here*, *Try it live*, *How it's built*, *Evidence*, *Limits*). The seven pages below are the ones that show the project best, in the order a visitor would meet them. Every page is described in [section 10](#10-the-live-app-page-by-page).
+
+### 1. Overview: the answer first
+
+![Overview page](assets/screenshots/01_overview.png)
+
+*Page: Start here, then Overview.*
+
+**What you are looking at.** A plain-language introduction, a row of facts (9 simulated experiments, 100,000 simulated users, 172 automated tests, CI on every push) and **three headline findings**, each with one number and a button that jumps to the page that proves it:
+
+| Card | Number | What it means |
+|---|---|---|
+| **1. A broken experiment** | **1 of 9** | A logging bug planted in experiment `exp_006` makes a zero-effect change look like a +13% to +19% win. The trust checks flag it before anyone ships it. |
+| **2. Peeking fools you** | **25.0%** (vs 5.8% with one look) | Checking a dashboard every day and stopping at the first "significant" result turns a 5% false-win rate into 25%. |
+| **3. Do not send it to everyone** | **INR -1.29 per user** | The win-back offer raises orders, but at the *assumed* economics (INR 50 per order, INR 3 per offer) sending it to everyone loses money. |
+
+**Why it matters.** A visitor sees what the project found before configuring anything. The row below the cards ("Or start with a real result") opens the real Hillstrom test, the sample-size planner, the SQL workbench or a decision memo. All three findings come from the simulated app, where the true effect is known, and the INR figures are assumptions, not measured margins.
+
+---
+
+### 2. Analyze an experiment: one trust-checked decision per treatment arm
+
+![Analyze an experiment](assets/screenshots/02_analyze.png)
+
+*Page: Try it live, then Analyze an experiment.*
+
+**What you are looking at.** The generic engine run on the **real Hillstrom e-mail test**: 64,000 customers randomly split into three groups (men's e-mail, women's e-mail, no e-mail), with the outcome "bought in the 2 weeks after the e-mail". Three preset buttons at the top switch to the real e-mail test, the broken experiment `exp_006`, or the real Criteo ads test (greyed out here because its sample is not bundled with the live app; its results are on the *Real data (Criteo)* page). Controls are on the left; the answer is on the right.
+
+**How to read it.**
+- **Sample-ratio check, p = 0.904.** The groups hold 21,387, 21,307 and 21,306 customers against 21,333 expected for each, so the split looks right. A tiny p-value here would block everything else.
+- **Men's e-mail: SHIP.** Relative lift **+118.5%**, 95% interval **+71.9% to +165.0%**, Holm-adjusted p **3.2e-13**, and a detectable lift of **35.7%** (the smallest lift this sample could reliably see). The lift is large, certain and profitable at the default economics, so the decision is SHIP.
+- **Scroll down:** women's e-mail shows a real lift (+54.3%) but is **ITERATE**, because at the default unit economics it is *unprofitable* (about USD -0.06 per user). Raise the cost of treating one user, or switch the outcome to `spend`, and watch decisions change.
+
+**Why it matters.** This is the platform's central idea: **evidence and economics decide together**. A lift can be statistically real and still not worth shipping, and the page says why. Advanced settings (guardrail metric, significance level, planned split) are folded away so the first view stays simple.
+
+---
+
+### 3. Peeking simulator: why checking early inflates false wins
+
+![Peeking simulator](assets/screenshots/03_peeking.png)
+
+*Page: Try it live, then Peeking simulator.*
+
+**What you are looking at.** Thousands of A/A tests (two identical groups, so there is **no real effect**) and how often each stopping rule still declares a win. With **10 looks** and a significance level of 0.05:
+
+| Rule | False wins | Reading |
+|---|---|---|
+| Peek 10 times, stop at the first p < 0.05 (**naive**) | **19.5%** | Four times the 5% you intended |
+| Peek 10 times, O'Brien-Fleming boundary | 5.4% | A sequential rule that keeps the error near 5% |
+| One look at the end (correct) | 5.0% | The reference |
+| Peek 10 times, Bonferroni boundary | 2.7% | Safe, but over-cautious: it throws away power |
+
+The curve below shows false wins climbing as the number of looks grows (roughly 24% at 20 looks and 28% at 30 looks). The simulation uses 30,000 A/A tests and runs in about a tenth of a second, so the sliders respond instantly.
+
+**Why it matters.** Teams really do watch a dashboard daily and stop when it turns green. This page makes the cost visible and shows three fixes: decide the sample size in advance (the *Plan an experiment* page), look once, or use a sequential boundary.
+
+---
+
+### 4. SQL workbench: the same analysis in SQL and in Python
+
+![SQL workbench](assets/screenshots/04_sql_workbench.png)
+
+*Page: Try it live, then SQL workbench, tab "Experiment analysis in pure SQL".*
+
+**What you are looking at.** A real **DuckDB warehouse of 12,000 simulated users** (users, sessions, events, orders, experiments, assignments) running inside the app. The workbench has three tabs: the project's SQL reports, the experiment analysis in pure SQL (shown here), and a box for your own queries. This tab computes a full experiment analysis in SQL (per-user table, CUPED adjustment, lift and interval, using `COVAR_SAMP` and `VAR_SAMP`) for `exp_001 checkout_button_v2` and compares it with the Python engine:
+
+| Quantity | SQL | Python engine |
+|---|---|---|
+| CUPED lift | 0.092311 | 0.092311 |
+| CUPED 95% half-width | 0.089745 | 0.089745 |
+| Naive lift | 0.069283 | 0.069283 |
+
+The green box confirms **"SQL and Python agree to 9 digits"** (5,426 treatment and 5,360 control users). The numbers differ from the Scorecard's +11.1% because this demo warehouse is smaller (12,000 users instead of 100,000).
+
+**Why it matters.** It shows SQL doing real statistical work, not only reporting, and proves two independent implementations agree. The public query box is safe by design: one read-only statement, file and network access switched off, at most 1,000 rows, and a test proves `DROP TABLE` is refused (see [Security of the public SQL box](#security-of-the-public-sql-box)).
+
+---
+
+### 5. Decision scorecard: what ships and what does not
+
+![Decision scorecard](assets/screenshots/05_scorecard.png)
+
+*Page: Evidence, then Decision scorecard.*
+
+**What you are looking at.** One line per simulated experiment: the measured lift on the main metric with its 95% interval, coloured by the platform's decision. The counts at the top are **SHIP 3, ITERATE 1, INCONCLUSIVE (underpowered) 4, DO NOT TRUST 1**. The dashed green line is the 3% lift considered worth shipping (an assumption you can change).
+
+**How to read it.**
+- **Green** lines clear the bar and passed every check: for example `exp_001 checkout_button_v2` at **+11.1%** (95% interval +8.0% to +14.3%).
+- **Grey** lines cannot tell: the test was too small to see the effect, so the answer is "unknown", never "no effect".
+- **Amber** (`exp_008`) is a real lift that is not profitable for everyone, so the advice is to target a subset.
+- **Red** (`exp_006`) is "do not trust: broken assignment": the sample-ratio check failed, so the result is not even read.
+
+Below the chart, the **"Why did it decide that?"** selector lists the gates and reasons for each experiment.
+
+**Why it matters.** Because the true effects are known, the scorecard can be graded. It gets most calls right and **two are documented misses**: a fading effect (`exp_004`) and an effect that exists only for one segment (`exp_005`). Showing them is deliberate (see [Limits and honesty](#17-limits-and-honesty)).
+
+---
+
+### 6. Who should get the win-back offer: uplift models
+
+![Who gets the offer](assets/screenshots/06_who_gets_the_offer.png)
+
+*Page: Evidence, then Who gets the offer?* This page has four tabs: *Which model?*, *Who benefits?*, *Does it pay?* and *Is it stable?*
+
+**What you are looking at.** The first tab compares three uplift models (**S, X and T learners**, each trained so that every user is scored by a model that never saw them) and two baselines, measured as **extra orders per 1,000 users versus random targeting**, with 95% intervals. Intervals that stay to the right of zero beat random:
+- All three learners sit clearly to the right of zero, roughly **+15 to +25 extra orders per 1,000 users**.
+- The **random** baseline and the simple rule "new users first" stay around zero.
+
+**How to read it carefully.** The three learners' intervals overlap, so the page warns **not to read too much into their order**; the *Is it stable?* tab repeats the comparison over 10 seeds with a paired bootstrap. The other tabs show who benefits (the lowest-scored tenth of users are actively *harmed* by the offer) and the profit at your value and cost.
+
+**Why it matters.** The honest version of uplift modelling: cross-fitting, an interval for every comparison with random, and a hold-out cut-off. The *Live targeting* page runs the same models on Hillstrom and often reports that **no model beats random targeting**, which is the correct answer for that data.
+
+---
+
+### 7. Platform validation: is the platform's own statistics correct?
+
+![Platform validation](assets/screenshots/07_platform_validation.png)
+
+*Page: Evidence, then Platform validation.*
+
+**What you are looking at.** The whole analysis repeated in **100 freshly simulated worlds of 20,000 users each**, for the experiments whose true effect is known. Three headline answers: **clean experiments unbiased: Yes**, **interval coverage on clean experiments: 94% to 100%**, **planted bug flagged: Yes**.
+
+**How to read the two charts.**
+- **Left, "Do the 95% intervals contain the truth?"** Blue dots (clean experiments, with and without CUPED) sit near 95% or above. The red dots (`exp_006`, the planted bug) sit near 0%: its intervals almost never contain the truth, which is what a broken experiment should look like.
+- **Right, "Is the average estimate correct?"** Blue estimates centre on zero error, so they are unbiased. The red ones are off by roughly **+13% (CUPED) and +19% (naive)**: the fake lift the bug creates.
+
+**Why it matters.** A tool that gives confident answers must be checked itself. This page shows the statistics are unbiased, the intervals are honest (slightly conservative, never optimistic) and the planted bug is caught.
+
+---
+
+*The remaining pages (Plan an experiment, Live targeting, How it works, SQL layer, Trust checks, Statistics lab, Real data (Criteo), Decision memos and Limits and honesty) are described in [section 10](#10-the-live-app-page-by-page).*
 
 ---
 
@@ -78,7 +222,7 @@ It is built around three questions:
 - A **statistics engine** (pure Python functions): SRM, CUPED, Holm, power/MDE, peeking, novelty, interaction, heavy-tailed revenue, guardrails, unit economics, and the decision rule.
 - **Uplift models** (S/T/X learners, cross-fitting, Qini, hold-out profit, multi-seed stability).
 - A **generic engine** (`src/engine/`) that analyses *any* experiment table, including a CSV you upload.
-- A **16-page interactive Streamlit app**, a **FastAPI REST service** packaged with **Docker**, **167 automated tests**, and **CI on GitHub Actions**.
+- A **16-page interactive Streamlit app**, a **FastAPI REST service** packaged with **Docker**, **172 automated tests**, and **CI on GitHub Actions**.
 
 ---
 
@@ -88,6 +232,7 @@ Open the [live app](https://growth-experimentation-platform.streamlit.app) and t
 
 | Do this | What you should see | The idea |
 |---|---|---|
+| **Overview**: click **Catch it yourself**. | The Analyze page opens on the simulated app with `exp_006` selected: **DO NOT TRUST**. | The fastest way to see a broken experiment caught. |
 | **Analyze an experiment**: keep Hillstrom, outcome `conversion`. | Men's e-mail **SHIP**, Women's e-mail **ITERATE**. | A lift can be real and still not worth shipping. |
 | Same page: raise **Cost of treating one user** from 0.15 to 0.50. | Both cards become **ITERATE**. | Evidence and economics together make the decision. |
 | Same page: lower the cost to 0.05. | Both cards return to **SHIP**. | The decision flips when the profit interval crosses zero. |
@@ -95,6 +240,7 @@ Open the [live app](https://growth-experimentation-platform.streamlit.app) and t
 | **Plan an experiment**: baseline 5%, lift 10%, 2 arms. | **31,231 users per arm**, 5 weeks at 2,000 users a day. | Halve the lift and you need about 4x the users. |
 | **Peeking simulator**: move the slider from 1 to 10 looks. | False wins rise from 5% to about 19 to 20%. | Looking early inflates false wins. |
 | **Live targeting**: Hillstrom, outcome `spend`. | A warning that no model clearly beats random targeting. | The platform says "no" when targeting is not worth it. |
+| Same page: click **Show the simulated win-back offer (exp_008)**. | The same S, T and X models on the simulated app, where the true effect is known. | Compare an honest "no" on real data with a case built to be learnable. |
 | **SQL workbench**, tab "Experiment analysis in pure SQL". | "SQL and Python agree to 9 digits." | The same analysis in two languages. |
 | **SQL workbench**, tab "Write your own": run `DROP TABLE users`. | It is refused. | A safe, read-only public SQL box. |
 
@@ -130,7 +276,7 @@ flowchart LR
     subgraph IF["4. Interfaces"]
         APP["Streamlit app<br/>16 pages"]
         API["FastAPI service<br/>Docker on Render"]
-        TST["167 tests + CI<br/>GitHub Actions"]
+        TST["172 tests + CI<br/>GitHub Actions"]
     end
     SIM --> RAW --> STG --> MART --> AN
     STG --> REP
@@ -402,13 +548,13 @@ Arm sizes 21,306 / 21,307 / 21,387, **sample-ratio p = 0.904** (clean split). No
 
 ## 10. The live app, page by page
 
-16 pages in a left-hand menu. Every page opens with three short sentences: *What this does*, *Why it matters*, *How to use it*.
+16 pages in a left-hand menu, grouped into five cards: **Start here** (Overview), **Try it live** (the five interactive pages), **How it's built**, **Evidence** and **Limits**. Every page opens with a one-sentence summary and, on the interactive pages, a **Try this** line with a concrete thing to do; a *Why it matters and how to use it* panel unfolds the rest. Each page also has its own link (for example `?page=peeking-simulator`).
 
 ### Interactive pages (change a control, the answer changes)
 
 | Page | What it does | Main controls |
 |---|---|---|
-| **Analyze an experiment** | Trust-checked decision per treatment arm on Hillstrom, Criteo (if its sample is present), the simulator, or your own CSV | Dataset, outcome, pre-experiment columns, guardrail, significance level, worth-shipping bar, unit economics (value, cost, currency), planned split |
+| **Analyze an experiment** | Trust-checked decision per treatment arm on Hillstrom, Criteo (if its sample is present), the simulator, or your own CSV | Three preset buttons, dataset, outcome, pre-experiment columns, worth-shipping bar, unit economics (value, cost, currency); guardrail, significance level and planned split sit under *Advanced settings* |
 | **Plan an experiment** | Users, days and weeks a test needs; power curve; what you can detect in a fixed time | Baseline, smallest lift, arms, alpha, power, CUPED correlation, users per day, days available |
 | **Peeking simulator** | False-win rates for naive, Bonferroni and O'Brien-Fleming rules | Number of looks (1 to 30), significance level |
 | **Live targeting** | Cross-fitted S/T/X models, profit curve, hold-out profit and an honest verdict | Dataset, treatment arm, outcome, value, cost, model |
@@ -418,7 +564,7 @@ Arm sizes 21,306 / 21,307 / 21,387, **sample-ratio p = 0.904** (clean split). No
 
 | Page | What it shows |
 |---|---|
-| **Overview** | The three questions, four headline numbers and every experiment at a glance |
+| **Overview** | A plain-language introduction, three headline findings with "try it" buttons, and every experiment at a glance |
 | **How it works** | The data-and-model flow, the nine steps and the ML models in plain words |
 | **SQL layer** | The original SQL reports on the full 100,000-user data, with the SQL and a chart of each result |
 | **Decision scorecard** | One row per experiment, the decision, the reasons and the comparison with the hidden truth |
@@ -521,8 +667,19 @@ curl http://127.0.0.1:8000/health
 |---|---|---|
 | **Streamlit app** | Streamlit Community Cloud | Repository `DeepShah111/growth-experimentation-platform`, branch `main`, main file `app/streamlit_app.py`; dependencies from `app/requirements.txt`; redeploys on every push |
 | **REST API** | Render (Web Service, **Docker** runtime, **Free** instance) | Built from the root `Dockerfile`; health check path `/health`; Render supplies `PORT`; redeploys on every push to `main` |
+| **Keep-awake visit** | GitHub Actions (`.github/workflows/keep_awake.yml`) | Visits the live Streamlit app in a real browser twice an hour (see below) |
 
 Both are free tiers: they **sleep when idle** and the first request afterwards takes about a minute. The free API instance has about 0.1 CPU, so very large CSV uploads are slow (the Streamlit app is unaffected). Full step-by-step instructions are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+### Keeping the free app awake
+
+Streamlit Community Cloud puts an app to sleep after a period without visitors and has no always-on setting. A plain HTTP ping from an uptime monitor does **not** help: it receives a static page back and a sleeping app stays asleep. This repository therefore includes a small scheduled job:
+
+- `.github/workflows/keep_awake.yml` runs at minutes 07 and 37 of every hour (UTC), and on demand from the Actions tab.
+- It runs `scripts/keep_awake.py`, which opens the live app in headless Chromium (Playwright), clicks the "get this app back up" button if the sleep page appears, waits for the app's title to be visible, stays a few seconds and exits. If the app never comes up the job fails, so GitHub sends a notification.
+- The script was tested against local stand-ins for an awake, a sleeping and a dead app, and a run against the live app logged "The app is awake."
+
+Limits: this is best-effort. GitHub may start scheduled runs late and may pause scheduled workflows in a repository with no activity for a long time (a new commit or re-enabling the workflow fixes that). The REST API on Render is **not** kept awake (free instances spin down after 15 minutes without requests), so its first call can take about a minute.
 
 ### Security of the public SQL box
 
@@ -542,7 +699,7 @@ python -m venv .venv
 # Windows PowerShell:  .venv\Scripts\activate        macOS / Linux:  source .venv/bin/activate
 pip install -r requirements.txt -r app/requirements.txt -r api/requirements.txt
 
-python -m pytest                              # 167 tests, no internet and no big files needed
+python -m pytest                              # 172 tests, no internet and no big files needed
 streamlit run app/streamlit_app.py            # app at http://localhost:8501
 uvicorn api.main:app --reload                 # API docs at http://127.0.0.1:8000/docs
 ```
@@ -573,7 +730,7 @@ Windows and `.venv` activation errors, port conflicts and git problems are cover
 
 ## 14. Testing and continuous integration
 
-**167 automated tests.** A principle used throughout: test statistics code against answers worked out *by hand*, and test the tests.
+**172 automated tests.** A principle used throughout: test statistics code against answers worked out *by hand*, and test the tests.
 
 | Area | What is checked |
 |---|---|
@@ -587,12 +744,14 @@ Windows and `.venv` activation errors, port conflicts and git problems are cover
 | **SQL equals Python** | The pure-SQL analysis and the Python engine agree to nine digits on three experiments |
 | API | All endpoints, 422 errors, CSV upload, root route, config changes the decision |
 | SQL guard | Allowed and forbidden statements, and the lock-down of the connection |
-| App | Every page renders with no artifacts and with the real ones; widgets are driven (plan sizes scale with sliders; the decision flips from SHIP to ITERATE as cost rises; DO NOT TRUST for exp_006; `DROP TABLE` refused) |
+| App | Every page renders with no artifacts and with the real ones; widgets are driven (plan sizes scale with sliders; the decision flips from SHIP to ITERATE as cost rises; DO NOT TRUST for exp_006; `DROP TABLE` refused; the Overview buttons open the right page with the right preset; no stray output on any page) |
 
 **CI** (`.github/workflows/ci.yml`) runs on every push and pull request:
 1. `ruff` lint.
 2. The full `pytest` suite on **Python 3.11 and 3.12**.
 3. Builds the Docker image and smoke-tests `/health` and `/plan` inside the container.
+
+A second workflow, `keep_awake.yml`, only visits the live app; it is described under [Docker and deployment](#12-docker-and-deployment).
 
 ---
 
@@ -600,18 +759,23 @@ Windows and `.venv` activation errors, port conflicts and git problems are cover
 
 ```text
 growth-experimentation-platform/
-├── .github/workflows/ci.yml     tests on Python 3.11 and 3.12, lint, Docker build and smoke test
+├── .github/workflows/
+│   ├── ci.yml                   tests on Python 3.11 and 3.12, lint, Docker build and smoke test
+│   └── keep_awake.yml           scheduled visit that keeps the live app awake
+├── .streamlit/config.toml       the light theme (colours, radius, borders)
+├── scripts/keep_awake.py        opens the live app in a headless browser and wakes it if asleep
 ├── Dockerfile, .dockerignore    packages the REST API
 ├── api/
 │   ├── main.py                  FastAPI service (validated inputs, 422 errors, upload limits)
 │   └── requirements.txt         API dependencies
 ├── app/
-│   ├── streamlit_app.py         navigation and the 11 results pages
+│   ├── streamlit_app.py         grouped navigation, the Overview and the results pages
 │   ├── live_pages.py            the 5 interactive pages
 │   ├── charts.py                Altair chart builders
+│   ├── theme.py                 fonts, colours and component styles (one place to restyle)
 │   └── requirements.txt         app dependencies (lean, for Streamlit Cloud)
 ├── artifacts/                   result CSVs and charts the results pages display
-├── assets/                      diagrams used by the app
+├── assets/                      diagrams used by the app; screenshots/ holds the images in this README
 ├── docs/                        DEPLOYMENT.md, the project guide, decision memos (memos/)
 ├── notebooks/                   thin notebooks that call src/
 ├── sample_data/                 hillstrom.csv.gz so the live app has real data
@@ -663,7 +827,7 @@ growth-experimentation-platform/
 - 100,000 simulated users on a laptop-sized database says nothing about production scale; query tuning was not covered.
 - No marketplace effects: simulated users do not affect each other.
 - **Deployed prototype, not a production system:** no live data feed, no persisted uplift model behind a scoring endpoint, no monitoring.
-- The free hosting tiers sleep when idle.
+- The free hosting tiers sleep when idle. The Streamlit app is kept awake by scheduled visits, which is best-effort and not guaranteed.
 
 ---
 
